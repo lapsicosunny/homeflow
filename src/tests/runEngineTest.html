@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HomeFlow Engine Test</title>
+  <style>
+    body {
+      font-family: 'Consolas', 'Monaco', monospace;
+      background: #1a1a2e;
+      color: #eaeaea;
+      padding: 20px;
+      line-height: 1.6;
+    }
+    h1 {
+      color: #4cc9f0;
+      border-bottom: 2px solid #4cc9f0;
+      padding-bottom: 10px;
+    }
+    h2 {
+      color: #7b2cbf;
+      margin-top: 30px;
+    }
+    .passed {
+      color: #2ecc71;
+    }
+    .failed {
+      color: #e74c3c;
+    }
+    .info {
+      color: #f39c12;
+    }
+    .data {
+      background: #16213e;
+      padding: 10px;
+      border-radius: 5px;
+      margin: 5px 0 15px 20px;
+      font-size: 12px;
+      overflow-x: auto;
+    }
+    .summary {
+      background: #16213e;
+      border: 2px solid #4cc9f0;
+      padding: 20px;
+      border-radius: 10px;
+      margin-top: 30px;
+    }
+    .summary h2 {
+      margin-top: 0;
+      color: #4cc9f0;
+    }
+    #output {
+      white-space: pre-wrap;
+    }
+    .loading {
+      color: #f39c12;
+      font-size: 18px;
+      animation: pulse 1s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+  </style>
+</head>
+<body>
+  <h1>🏠 HomeFlow Engine Test</h1>
+  <p>Prueba del motor principal: Perfil TCC + Patterns + Recomendaciones</p>
+  <div id="output">
+    <p class="loading">⏳ Cargando pruebas...</p>
+  </div>
+
+  <script type="module">
+    import { db } from '../db/database.js';
+    import { TaskRecommendationEngine } from '../db/engines/TaskRecommendationEngine.js';
+    import { TaskRecommendationService } from '../services/taskRecommendationService.js';
+    import { UserPatternsLearningService } from '../services/userPatternsLearning.js';
+    import { seedTasksIfNeeded } from '../db/seed/taskLibrary.js';
+    import { getOrCreateUser } from '../db/operations/users.js';
+
+    const TEST_USER_ID = 'test-user-engine-validation';
+    const results = [];
+    const output = document.getElementById('output');
+
+    function log(html) {
+      output.innerHTML += html + '\n';
+    }
+
+    function logResult(testName, passed, details, data) {
+      results.push({ testName, passed, details, data });
+      const emoji = passed ? '✅' : '❌';
+      const cssClass = passed ? 'passed' : 'failed';
+      log(`<span class="${cssClass}">${emoji} ${testName}: ${details}</span>`);
+      if (data) {
+        log(`<div class="data">${JSON.stringify(data, null, 2)}</div>`);
+      }
+    }
+
+    // ============================================================================
+    // PRUEBAS
+    // ============================================================================
+
+    async function testUserCreation() {
+      log('<h2>📋 PRUEBA 1: Creación de Usuario</h2>');
+
+      try {
+        // Limpiar
+        await db.users.delete(TEST_USER_ID);
+        await db.userTCCProfiles.where('userId').equals(TEST_USER_ID).delete();
+        await db.userPatterns.delete(TEST_USER_ID);
+        await db.userProgress.delete(TEST_USER_ID);
+        await db.activityLogs.where('userId').equals(TEST_USER_ID).delete();
+
+        const userProgress = await getOrCreateUser(TEST_USER_ID);
+        const user = await db.users.get(TEST_USER_ID);
+
+        if (user && userProgress) {
+          logResult('Crear usuario en tabla central', true,
+            `Usuario ${TEST_USER_ID} creado`,
+            { userId: user.id, createdAt: user.createdAt });
+        } else {
+          logResult('Crear usuario en tabla central', false, 'No se pudo crear');
+        }
+
+        const progress = await db.userProgress.get(TEST_USER_ID);
+        if (progress) {
+          logResult('Crear UserProgress inicial',
+            progress.currentStreak === 0 && progress.totalTasksCompleted === 0,
+            `Streak: ${progress.currentStreak}, Tasks: ${progress.totalTasksCompleted}`);
+        }
+
+      } catch (error) {
+        logResult('Crear usuario', false, `Error: ${error.message}`);
+      }
+    }
+
+    async function testTCCProfileCreation() {
+      log('<h2>📋 PRUEBA 2: Creación de Perfil TCC</h2>');
+
+      try {
+        const tccProfile = {
+          userId: TEST_USER_ID,
+          mainDifficulty: 'energy',
+          reportedEnergyPeakTime: 'morning',
+          workStyle: 'micro',
+          emotionalBarrier: 'anxiety',
+          effectiveTechniques: [],
+          activeGoals: [],
+          customTips: [],
+          createdAt: new Date(),
+          lastUpdated: new Date()
+        };
+
+        await db.userTCCProfiles.add(tccProfile);
+
+        const saved = await db.userTCCProfiles.where('userId').equals(TEST_USER_ID).first();
+
+        if (saved) {
+          logResult('Guardar perfil TCC', true,
+            `mainDifficulty=${saved.mainDifficulty}`,
+            { mainDifficulty: saved.mainDifficulty, workStyle: saved.workStyle, emotionalBarrier: saved.emotionalBarrier });
+
+          logResult('Campos TCC correctos',
+            saved.mainDifficulty === 'energy' && saved.workStyle === 'micro',
+            'Todos los campos guardados correctamente');
+        }
+
+      } catch (error) {
+        logResult('Perfil TCC', false, `Error: ${error.message}`);
+      }
+    }
+
+    async function testRecommendationOverwhelmed() {
+      log('<h2>📋 PRUEBA 3: Motor Recomendación - ABRUMADO</h2>');
+
+      try {
+        await seedTasksIfNeeded();
+        const engine = new TaskRecommendationEngine();
+
+        const userState = {
+          timestamp: new Date(),
+          intention: 'overwhelmed',
+          energyLevel: 'low',
+          barrier: 'overwhelmed'
+        };
+
+        const recommendations = await engine.recommendTasks(userState, TEST_USER_ID, 5);
+
+        if (recommendations.length > 0) {
+          logResult('Obtener recomendaciones abrumado', true,
+            `${recommendations.length} tareas`,
+            recommendations.map(r => ({ title: r.task.title, score: r.score, isMicro: r.task.isMicroTask })));
+
+          const allMicro = recommendations.every(r => r.task.isMicroTask || r.task.effortLevel === 'micro');
+          logResult('Solo micro-tareas (estrategia TCC)', allMicro,
+            allMicro ? 'Filtro correcto' : 'ERROR: Incluye tareas grandes');
+
+          const noDecisions = recommendations.every(r => !r.task.requiresDecisions);
+          logResult('Sin decisiones (minimizar carga)', noDecisions,
+            noDecisions ? 'Filtro correcto' : 'ERROR: Incluye decisiones');
+        }
+
+      } catch (error) {
+        logResult('Recomendación abrumado', false, `Error: ${error.message}`);
+      }
+    }
+
+    async function testRecommendationWithEnergy() {
+      log('<h2>📋 PRUEBA 4: Motor Recomendación - CON ENERGÍA</h2>');
+
+      try {
+        const engine = new TaskRecommendationEngine();
+
+        const userState = {
+          timestamp: new Date(),
+          intention: 'have_energy',
+          availableTime: '15-20',
+          energyLevel: 'medium'
+        };
+
+        const recommendations = await engine.recommendTasks(userState, TEST_USER_ID, 5);
+
+        if (recommendations.length > 0) {
+          logResult('Recomendaciones con energía', true,
+            `${recommendations.length} tareas`,
+            recommendations.map(r => ({ title: r.task.title, impact: r.task.impactLevel, effort: r.task.effortLevel })));
+
+          const hasHighImpact = recommendations.some(r => r.task.impactLevel === 'high' || r.task.impactLevel === 'medium');
+          logResult('Incluye alto impacto', hasHighImpact,
+            hasHighImpact ? 'Estrategia correcta' : 'Sin tareas de impacto');
+        }
+
+      } catch (error) {
+        logResult('Recomendación energía', false, `Error: ${error.message}`);
+      }
+    }
+
+    async function testTaskCompletionLearning() {
+      log('<h2>📋 PRUEBA 5: Completar Tarea + Aprendizaje</h2>');
+
+      try {
+        const task = await db.tasks.get('task_bedroom_make_bed');
+        if (!task) {
+          logResult('Obtener tarea', false, 'No encontrada');
+          return;
+        }
+
+        const activityLog = {
+          id: `test_log_${Date.now()}`,
+          userId: TEST_USER_ID,
+          taskId: task.id,
+          startTime: new Date(Date.now() - 5 * 60 * 1000),
+          endTime: new Date(),
+          completed: true,
+          actualMinutes: 3,
+          moodBefore: 'bad',
+          moodAfter: 'good',
+          moodImprovement: 2,
+          routeUsed: 'overwhelmed'
+        };
+
+        await db.activityLogs.add(activityLog);
+        logResult('Guardar ActivityLog', true,
+          `moodBefore: ${activityLog.moodBefore} → moodAfter: ${activityLog.moodAfter}`,
+          { improvement: activityLog.moodImprovement });
+
+        await UserPatternsLearningService.updateAfterTaskCompletion(
+          TEST_USER_ID, activityLog, task.category, task.estimatedMinutes, task.isMicroTask, 'overwhelmed'
+        );
+
+        const patterns = await db.userPatterns.get(TEST_USER_ID);
+        if (patterns) {
+          logResult('Actualizar UserPatterns', true,
+            `${patterns.totalTasksCompleted} tareas completadas`,
+            { preferredTaskTypes: patterns.preferredTaskTypes, successfulTimeSlots: patterns.successfulTimeSlots });
+
+          logResult('Categoría en preferidas',
+            patterns.preferredTaskTypes.includes(task.category),
+            patterns.preferredTaskTypes.includes(task.category) ? 'Aprendido correctamente' : 'No agregada aún');
+        }
+
+        const tcc = await db.userTCCProfiles.where('userId').equals(TEST_USER_ID).first();
+        if (tcc) {
+          logResult('Técnica TCC detectada',
+            tcc.effectiveTechniques.includes('micro_tasks'),
+            tcc.effectiveTechniques.includes('micro_tasks') ? 'micro_tasks agregada' : 'Requiere más datos');
+        }
+
+      } catch (error) {
+        logResult('Completar tarea', false, `Error: ${error.message}`);
+      }
+    }
+
+    async function testPersonalizedRecommendation() {
+      log('<h2>📋 PRUEBA 6: Recomendación Personalizada con TCC</h2>');
+
+      try {
+        const recommendation = await TaskRecommendationService.getRecommendation({
+          emotionalState: 'overwhelmed',
+          barrier: 'anxiety',
+          userContext: {
+            userId: TEST_USER_ID,
+            rooms: ['bedroom', 'bathroom', 'kitchen', 'living_room'],
+            completedTasksCount: 1,
+            completedToday: 1,
+            lastTask: { room: 'bedroom', type: 'organizing', completedAt: new Date() },
+            preferredTimes: ['morning'],
+            energyPatterns: [{ time: 'morning', level: 'medium' }],
+            preferences: { taskTypes: ['organizing', 'cleaning'], avoidances: [] },
+            timeOfDay: 'morning',
+            currentLocation: 'bedroom',
+            availableTime: 10,
+            recentSuccesses: true
+          }
+        });
+
+        logResult('Recomendación personalizada', !!recommendation.id,
+          `"${recommendation.title}"`,
+          { title: recommendation.title, duration: recommendation.duration, score: recommendation.score });
+
+        logResult('Explicación TCC', recommendation.explanation.length > 50,
+          `"${recommendation.explanation.substring(0, 80)}..."`);
+
+        logResult('Principio TCC', recommendation.tccPrinciple.length > 10,
+          `"${recommendation.tccPrinciple}"`);
+
+        logResult('Razonamiento generado', recommendation.reasoning.length > 0,
+          `${recommendation.reasoning.length} razones`,
+          recommendation.reasoning.slice(0, 3));
+
+      } catch (error) {
+        logResult('Recomendación personalizada', false, `Error: ${error.message}`);
+      }
+    }
+
+    async function testProfileVsPatterns() {
+      log('<h2>📋 PRUEBA 7: Perfil Declarado vs Detectado</h2>');
+
+      try {
+        const tcc = await db.userTCCProfiles.where('userId').equals(TEST_USER_ID).first();
+        const patterns = await db.userPatterns.get(TEST_USER_ID);
+
+        if (tcc && patterns) {
+          log(`<span class="info">  📊 Comparación:</span>`);
+          log(`<div class="data">
+    Hora energía DECLARADA:  ${tcc.reportedEnergyPeakTime}
+    Hora energía DETECTADA:  ${patterns.detectedEnergyPeakTime || 'Aún sin datos'}
+    Estilo trabajo DECLARADO: ${tcc.workStyle}
+    Tipos preferidos DETECTADOS: ${patterns.preferredTaskTypes.join(', ') || 'Ninguno'}
+    Tareas completadas: ${patterns.totalTasksCompleted}
+    Consistency score: ${patterns.consistencyScore}%</div>`);
+
+          logResult('Perfiles separados', tcc.userId === patterns.userId,
+            'TCC Profile y UserPatterns almacenados por separado');
+        }
+
+      } catch (error) {
+        logResult('Comparación perfiles', false, `Error: ${error.message}`);
+      }
+    }
+
+    async function testTCCFilters() {
+      log('<h2>📋 PRUEBA 8: Filtros TCC por Barrera</h2>');
+
+      const engine = new TaskRecommendationEngine();
+      const barriers = [
+        { barrier: 'no_energy', expected: 'Sin movimiento físico' },
+        { barrier: 'dont_know_first', expected: 'Dirección clara' },
+        { barrier: 'too_much', expected: 'Máx 2 min' },
+        { barrier: 'anxiety', expected: 'Tareas familiares' }
+      ];
+
+      for (const { barrier, expected } of barriers) {
+        try {
+          const userState = { timestamp: new Date(), intention: 'hard_to_start', barrier, energyLevel: 'low' };
+          const recs = await engine.recommendTasks(userState, TEST_USER_ID, 3);
+          logResult(`Barrera: ${barrier}`, recs.length > 0,
+            `${recs.length} recomendaciones. Esperado: ${expected}`);
+        } catch (error) {
+          logResult(`Barrera: ${barrier}`, false, `Error: ${error.message}`);
+        }
+      }
+    }
+
+    function printSummary() {
+      const passed = results.filter(r => r.passed).length;
+      const failed = results.filter(r => !r.passed).length;
+      const total = results.length;
+      const rate = Math.round((passed / total) * 100);
+
+      log(`<div class="summary">
+        <h2>📊 RESUMEN DE PRUEBAS</h2>
+        <p>Total: ${total} | <span class="passed">✅ Pasadas: ${passed}</span> | <span class="failed">❌ Fallidas: ${failed}</span></p>
+        <p>Tasa de éxito: ${rate}%</p>
+        ${failed === 0
+          ? '<p class="passed">🎉 ¡TODAS LAS PRUEBAS PASARON! El motor funciona correctamente.</p>'
+          : '<p class="failed">⚠️ Algunas pruebas fallaron. Revisar errores arriba.</p>'}
+      </div>`);
+    }
+
+    // ============================================================================
+    // EJECUTAR
+    // ============================================================================
+
+    async function runAllTests() {
+      output.innerHTML = '<h2>🚀 Iniciando pruebas...</h2>';
+
+      try {
+        await testUserCreation();
+        await testTCCProfileCreation();
+        await testRecommendationOverwhelmed();
+        await testRecommendationWithEnergy();
+        await testTaskCompletionLearning();
+        await testPersonalizedRecommendation();
+        await testProfileVsPatterns();
+        await testTCCFilters();
+        printSummary();
+      } catch (error) {
+        log(`<span class="failed">ERROR FATAL: ${error.message}</span>`);
+        console.error(error);
+      }
+    }
+
+    runAllTests();
+  </script>
+</body>
+</html>

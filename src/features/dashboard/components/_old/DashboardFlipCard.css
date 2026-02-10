@@ -1,0 +1,88 @@
+/* DashboardFlipCard - Estilos para tarjetas con efecto flip 3D */
+
+/* Contenedor con perspectiva 3D */
+.flip-card {
+  perspective: 1000px;
+  height: 220px;
+}
+
+/* Contenedor 3D con efecto flip */
+.flip-card-inner {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+}
+
+/* Frente de la tarjeta */
+.flip-card-front {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+/* Dorso de la tarjeta (rotado 180 grados) */
+.flip-card-back {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+
+/* Icono del dashboard */
+.dashboard-icon {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+}
+
+/* Indicador visual de interactividad */
+.flip-indicator {
+  font-size: 12px;
+  color: #666;
+  opacity: 0.6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+/* Botón de acción */
+.flip-card-button {
+  background: linear-gradient(to right, rgb(139, 92, 246), rgb(99, 102, 241));
+  color: white;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 8px 24px;
+  border-radius: 12px;
+  border: none;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+  transition: box-shadow 0.2s ease;
+}
+
+.flip-card-button:hover {
+  box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+}
+
+.flip-card-button:active {
+  transform: scale(0.95);
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .flip-card {
+    height: 200px;
+  }
+
+  .dashboard-icon {
+    width: 56px;
+    height: 56px;
+  }
+}
+
+
