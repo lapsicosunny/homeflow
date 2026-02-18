@@ -1,7 +1,7 @@
 ﻿import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Grid, ChevronDown, ChevronUp } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import type { UserIntention } from '../types';
 import { ProgressSummary } from './ProgressSummary';
 import { CreateCustomTaskModal } from '../../tasks/components/CreateCustomTaskModal';
@@ -134,12 +134,8 @@ export const StateSelectionScreen: React.FC = () => {
   const [showCreateTaskModal, setShowCreateTaskModal] = useState(false);
   const [showQuickAccessModal, setShowQuickAccessModal] = useState(false);
   const [showProgress, setShowProgress] = useState(false);
-  const [searchParams] = useSearchParams();
 
-  const mode = searchParams.get('mode') || 'full';
-  const displayOptions = mode === 'simple'
-    ? emotionalOptions
-    : [...emotionalOptions, ...functionalOptions];
+  const displayOptions = [...emotionalOptions, ...functionalOptions];
 
   const handleQuickAccess = (access: QuickAccess) => {
     setShowQuickAccessModal(false);
@@ -184,9 +180,7 @@ export const StateSelectionScreen: React.FC = () => {
             transition={{ delay: 0.3 }}
             className="text-lg text-gray-600"
           >
-            {mode === 'simple'
-              ? 'Elige lo que mejor encaja contigo'
-              : 'Selecciona una opción para continuar'}
+            Selecciona una opción para continuar
           </motion.p>
           <motion.p
             initial={{ opacity: 0, y: 20 }}

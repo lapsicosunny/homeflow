@@ -23,7 +23,7 @@ import { OnboardingComplete } from './features/onboarding/components/OnboardingC
 
 // Home - New Simplified Flow
 import { WelcomeIntro } from './features/home/components/WelcomeIntro';
-import { StateSelectionScreen } from './features/home/components/StateSelectionScreen'; // Ahora es para mode=full
+import { StateSelectionScreen } from './features/home/components/StateSelectionScreen';
 import { RouteOverwhelmed } from './features/home/components/RouteOverwhelmed';
 import { RouteHaveEnergy } from './features/home/components/RouteHaveEnergy';
 import { RouteHardToStart } from './features/home/components/RouteHardToStart';
@@ -215,9 +215,6 @@ function App() {
 
         {/* Nueva ruta para el Blog */}
         <Route path="/blog" element={<BlogScreen />} />
-
-        {/* Redirección por defecto si la ruta no existe */}
-        <Route path="*" element={<ControlCenterDashboard />} />
 
         {/* Relax - El Refugio de Calma (Wellness/TCC) */}
         <Route path="/relax" element={<ProtectedRoute><RelaxHub /></ProtectedRoute>} />
